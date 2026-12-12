@@ -184,11 +184,13 @@ app.get('/api/spotify/playlist/:id/tracks',async(req,res)=>{
     return res.status(response.status).json(playlist)
   }
 
-  const rawItems=Array.isArray(playlist?.tracks?.items)
-    ?playlist.tracks.items
-    :Array.isArray(playlist?.items)
-      ?playlist.items
-      :[]
+  const rawItems=Array.isArray(playlist?.items?.items)
+    ?playlist.items.items
+    :Array.isArray(playlist?.tracks?.items)
+      ?playlist.tracks.items
+      :Array.isArray(playlist?.items)
+        ?playlist.items
+        :[]
   const items=rawItems
     .map((entry:any)=>entry?.item||entry?.track||entry)
     .filter((track:any)=>{
@@ -208,8 +210,10 @@ app.get('/api/spotify/playlist/:id/tracks',async(req,res)=>{
 
   console.log('[Spotify playlist loader] endpoint:',endpoint)
   console.log('[Spotify playlist loader] status:',response.status)
-  console.log('[Spotify playlist loader] tracks.total:',playlist?.tracks?.total??'(missing)')
+  console.log('[Spotify playlist loader] typeof playlist.items:', typeof playlist?.items)
   console.log('[Spotify playlist loader] raw items:',rawItems.length)
+  console.log('[Spotify playlist loader] first raw item:',JSON.stringify(rawItems[0]??null))
+  console.log('[Spotify playlist loader] tracks.total:',playlist?.tracks?.total??'(missing)')
   console.log('[Spotify playlist loader] filtered tracks:',items.length)
 
   res.status(200).json({items:items.map((track:any)=>({track}))})
