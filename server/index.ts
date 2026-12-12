@@ -171,43 +171,39 @@ app.get('/api/spotify/playlists',async(_req,res)=>{
 app.get('/api/spotify/playlist/:id/tracks',async(req,res)=>{
   if(!spotifyTokens) return res.status(401).json({error:'Spotify login required'})
   const playlistId=encodeURIComponent(req.params.id)
-  const bearerHeaders={Authorization:`Bearer ${spotifyTokens.accessToken}`,Accept:'application/json'}
-  const redactedHeaders={Authorization:'Bearer <redacted>',Accept:'application/json'}
-
-  const accountResponse=await fetch('https://api.spotify.com/v1/me',{headers:bearerHeaders})
-  const accountBodyText=await accountResponse.text()
-  let accountBody:any=null
-  try{accountBody=JSON.parse(accountBodyText)}catch{accountBody={raw:accountBodyText}}
-  if(accountResponse.ok)spotifyUserId=accountBody.id||spotifyUserId
-  console.log('[Spotify TEMP] Spotify user ID:', spotifyUserId||'(missing)')
-  console.log('[Spotify TEMP] /v1/me response status:', accountResponse.status)
-  console.log('[Spotify TEMP] /v1/me full response:', accountBodyText)
-  console.log('[Spotify TEMP] /v1/me request headers:', redactedHeaders)
-
-  const metadataEndpoint=`https://api.spotify.com/v1/playlists/${playlistId}?fields=id,name,owner(id,display_name),public,collaborative,tracks(total),snapshot_id`
-  const metadataResponse=await fetch(metadataEndpoint,{headers:bearerHeaders})
-  const metadataBodyText=await metadataResponse.text()
-  console.log('[Spotify TEMP] Playlist metadata endpoint:', metadataEndpoint)
-  console.log('[Spotify TEMP] Playlist metadata request headers:', redactedHeaders)
-  console.log('[Spotify TEMP] Playlist metadata status:', metadataResponse.status)
-  console.log('[Spotify TEMP] Playlist metadata full response:', metadataBodyText)
-
-  const endpoint=`https://api.spotify.com/v1/playlists/${playlistId}/tracks?limit=100&offset=0`
-  const trackRequestHeaders={Authorization:`Bearer ${spotifyTokens.accessToken}`,Accept:'application/json'}
-  const response=await fetch(endpoint,{headers:trackRequestHeaders})
+  const endpoint=`https://api.spotify.com/v1/playlists/${playlistId}`
+  const response=await fetch(endpoint,{headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`,Accept:'application/json'}})
   const bodyText=await response.text()
-  console.log('[Spotify TEMP] Granted scopes at track request:', grantedSpotifyScopes || '(not recorded)')
-  console.log('[Spotify TEMP] Spotify user ID at track request:', spotifyUserId||'(missing)')
-  console.log('[Spotify TEMP] Playlist tracks exact URL:', endpoint)
-  console.log('[Spotify TEMP] Playlist tracks request headers:', redactedHeaders)
-  console.log('[Spotify TEMP] Playlist tracks response status:', response.status)
-  console.log('[Spotify TEMP] Playlist tracks full Spotify error response:', bodyText)
-  console.log('[Spotify TEMP] Playlist token fingerprint:', spotifyTokenFingerprint(spotifyTokens.accessToken))
-  console.log('[Spotify TEMP] Playback token fingerprint:', playbackTokenFingerprint||'(no playback request recorded)')
-  console.log('[Spotify TEMP] Playlist/playback token differs:', playbackTokenFingerprint?(spotifyTokenFingerprint(spotifyTokens.accessToken)!==playbackTokenFingerprint):'(not comparable)')
-  let body:any
-  try{body=JSON.parse(bodyText)}catch{body={raw:bodyText}}
-  res.status(response.status).json(body)
+  let playlist:any
+  try{playlist=JSON.parse(bodyText)}catch{playlist={raw:bodyText}}
+
+  if(!response.ok){
+    console.log('[Spotify playlist loader] endpoint:',endpoint)
+    console.log('[Spotify playlist loader] status:',response.status)
+    console.log('[Spotify playlist loader] full response:',bodyText)
+    return res.status(response.status).json(playlist)
+  }
+
+  const rawItems=Array.isArray(playlist?.tracks?.items)?playlist.tracks.items:Array.isArray(playlist?.items)?playlist.items:[]
+  const items=rawItems
+    .map((entry:any)=>entry?.track||entry?.item||entry)
+    .filter((track:any)=>track?.uri && track?.type==='track')
+    .map((track:any)=>({
+      id:track.id||null,
+      name:track.name||'Unknown track',
+      artists:Array.isArray(track.artists)?track.artists.map((artist:any)=>({name:artist.name||''})).filter((artist:any)=>artist.name):[],
+      uri:track.uri,
+      duration_ms:Number(track.duration_ms)||0,
+      album:track.album?.name?{name:track.album.name,release_date:track.album.release_date||''}:{name:'',release_date:''}
+    }))
+
+  console.log('[Spotify playlist loader] endpoint:',endpoint)
+  console.log('[Spotify playlist loader] status:',response.status)
+  console.log('[Spotify playlist loader] tracks.total:',playlist?.tracks?.total??'(missing)')
+  console.log('[Spotify playlist loader] raw items:',rawItems.length)
+  console.log('[Spotify playlist loader] filtered tracks:',items.length)
+
+  res.status(200).json({items:items.map((track:any)=>({track}))})
 })
 
 app.get('/api/spotify/token',(req,res)=>{if(!spotifyTokens||Date.now()>=spotifyTokens.expiresAt)return res.status(401).json({error:'Spotify login required'});res.json({accessToken:spotifyTokens.accessToken})})
