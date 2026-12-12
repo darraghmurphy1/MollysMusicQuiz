@@ -237,3 +237,31 @@ const port=Number(process.env.PORT||3001)
 httpServer.listen(port,'0.0.0.0',()=>console.log(`Molly's Music Quiz listening on http://0.0.0.0:${port}`))
 
 const spotifyTokenFingerprint = (token:string) => crypto.createHash('sha256').update(token).digest('hex').slice(0,12)
+
+app.get('/api/spotify/playlist/:id/raw',async(req,res)=>{
+  if(!spotifyTokens) return res.status(401).json({error:'Spotify login required'})
+  const playlistId=encodeURIComponent(req.params.id)
+  const endpoint=`https://api.spotify.com/v1/playlists/${playlistId}`
+  const response=await fetch(endpoint,{headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`,Accept:'application/json'}})
+  const bodyText=await response.text()
+  let body:any
+  try{body=JSON.parse(bodyText)}catch{body={raw:bodyText}}
+
+  const tracksTotal=body?.tracks?.total
+  const items=Array.isArray(body?.tracks?.items)?body.tracks.items:Array.isArray(body?.items)?body.items:[]
+  const firstThree=items.slice(0,3).map((item:any)=>({
+    itemType:item?.track?.type||item?.episode?.type||item?.item?.type||null,
+    uri:item?.track?.uri||item?.episode?.uri||item?.item?.uri||item?.uri||null,
+    isLocal:item?.is_local??null,
+    trackName:item?.track?.name||item?.item?.name||null,
+    episodeName:item?.episode?.name||null
+  }))
+
+  console.log('[Spotify RAW playlist] endpoint:',endpoint)
+  console.log('[Spotify RAW playlist] status:',response.status)
+  console.log('[Spotify RAW playlist] tracks.total:',tracksTotal??'(missing)')
+  console.log('[Spotify RAW playlist] first 3 items:',JSON.stringify(firstThree))
+  console.log('[Spotify RAW playlist] full response:',bodyText)
+
+  res.status(response.status).json(body)
+})
