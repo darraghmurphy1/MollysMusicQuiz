@@ -47,6 +47,8 @@ io.on('connection', socket => {
     if (!player || state.phase !== 'round' || state.buzzWinner || buzzLocks.has(player.id)) return
     const receivedAt = Date.now()
     buzzLocks.add(player.id); player.buzzes++
+    clearInterval(timerHandle)
+    state.timerRunning=false
     state.buzzWinner = { player, timestamp:sentAt, latency:receivedAt-sentAt }
     state.lastAction=`${player.name} buzzed first!`
     io.emit('buzz:winner', state.buzzWinner); broadcast()
@@ -56,7 +58,7 @@ io.on('connection', socket => {
     if (action.type === 'round:start') { state.phase='round'; state.roundIndex=typeof action.payload?.round==='number'?action.payload.round:state.roundIndex; state.questionIndex=0; state.answerVisible=false; state.buzzWinner=null; buzzLocks.clear(); state.lastAction='Round started' }
     if (action.type === 'round:next') { state.questionIndex++; state.answerVisible=false; state.reveal=null; state.buzzWinner=null; buzzLocks.clear(); state.lastAction='Next question' }
     if (action.type === 'round:previous') { state.questionIndex=Math.max(0,state.questionIndex-1); state.answerVisible=false; state.reveal=null; buzzLocks.clear(); state.lastAction='Previous question' }
-    if (action.type === 'reveal') { state.answerVisible=true; state.phase='revealed'; state.reveal=action.payload?.reveal ?? null; state.lastAction='Answer revealed' }
+    if (action.type === 'reveal') { const reveal=action.payload?.reveal; if (reveal && typeof reveal.title==='string' && reveal.title.trim()) { state.answerVisible=true; state.phase='revealed'; state.reveal={title:reveal.title.trim(),artist:typeof reveal.artist==='string'?reveal.artist:'',year:reveal.year,spotifyUri:reveal.spotifyUri}; state.lastAction='Answer revealed' } else { state.answerVisible=false; state.lastAction='No reveal answer metadata available' } }
     if (action.type === 'buzz:reset') { state.buzzWinner=null; buzzLocks.clear(); state.lastAction='Buzzers reset' }
     if (action.type === 'score:award') { const p=state.players.find(x=>x.id===action.payload?.playerId); if(p){p.score+=action.payload?.points??0;p.roundScore+=action.payload?.points??0;p.correct++;p.answers++;state.lastAction=`${p.name} awarded ${action.payload?.points??0} points`} }
     if (action.type === 'score:deduct') { const p=state.players.find(x=>x.id===action.payload?.playerId); if(p){p.score-=action.payload?.points??0;p.roundScore-=action.payload?.points??0;p.answers++;state.lastAction=`${p.name} lost ${action.payload?.points??0} points`} }
@@ -65,6 +67,20 @@ io.on('connection', socket => {
     if (action.type === 'timer:reset') { clearInterval(timerHandle); state.timerRunning=false; state.timerRemaining=action.payload?.seconds??30 }
     if (action.type === 'emergency') { clearInterval(timerHandle); state.timerRunning=false; state.buzzWinner=null; buzzLocks.clear(); state.answerVisible=false; state.phase='lobby'; state.lastAction='Emergency stop' }
     if (action.type === 'round:select') { state.roundIndex=action.payload?.roundIndex??0; state.lastAction=`Round ${state.roundIndex+1} selected`; }
+    if (action.type === 'question:start') {
+      clearInterval(timerHandle)
+      state.phase='round'; state.answerVisible=false; state.reveal=null; state.buzzWinner=null; buzzLocks.clear(); state.timerRemaining=action.payload?.seconds??30; state.timerRunning=true
+      timerHandle=setInterval(()=>{if(state.timerRemaining<=0){state.timerRunning=false;clearInterval(timerHandle);broadcast();return}state.timerRemaining--;broadcast()},1000)
+      state.lastAction='Question active — buzzers unlocked'
+    }
+    if (action.type === 'judgement:correct') {
+      if (state.buzzWinner) { const p=state.buzzWinner.player; const points=Number(action.payload?.points)||0; p.score+=points; p.roundScore+=points; p.correct++; p.answers++; state.lastAction=`${p.name} answered correctly — ${points} points awarded` }
+    }
+    if (action.type === 'judgement:incorrect') {
+      state.buzzWinner=null; buzzLocks.clear(); state.phase='round'; state.lastAction='Incorrect — remaining buzzers unlocked'
+      if (state.timerRemaining>0 && !state.timerRunning) { state.timerRunning=true; clearInterval(timerHandle); timerHandle=setInterval(()=>{if(state.timerRemaining<=0){state.timerRunning=false;clearInterval(timerHandle);broadcast();return}state.timerRemaining--;broadcast()},1000) }
+    }
+    if (action.type === 'question:next') { state.questionIndex++; state.phase='lobby'; state.answerVisible=false; state.reveal=null; state.buzzWinner=null; buzzLocks.clear(); clearInterval(timerHandle); state.timerRunning=false; state.timerRemaining=30; state.lastAction='Ready for next question' }
     saveState(); broadcast()
   })
 
