@@ -26,7 +26,6 @@ let spotifyTokens: { accessToken:string; refreshToken:string; expiresAt:number }
 let grantedSpotifyScopes = ''
 let spotifyAccountName = ''
 let spotifyUserId = ''
-let playbackTokenFingerprint = ''
 
 const saveState = () => fs.writeFileSync(path.join(process.cwd(),'game-state.json'), JSON.stringify(state,null,2))
 try { Object.assign(state, JSON.parse(fs.readFileSync(path.join(process.cwd(),'game-state.json'),'utf8'))) } catch {}
@@ -63,7 +62,7 @@ io.on('connection', socket => {
     if (action.type === 'round:start') { state.phase='round'; state.roundIndex=typeof action.payload?.round==='number'?action.payload.round:state.roundIndex; state.questionIndex=0; state.answerVisible=false; state.buzzWinner=null; buzzLocks.clear(); state.lastAction='Round started' }
     if (action.type === 'round:next') { state.questionIndex++; state.answerVisible=false; state.reveal=null; state.buzzWinner=null; buzzLocks.clear(); state.lastAction='Next question' }
     if (action.type === 'round:previous') { state.questionIndex=Math.max(0,state.questionIndex-1); state.answerVisible=false; state.reveal=null; buzzLocks.clear(); state.lastAction='Previous question' }
-    if (action.type === 'reveal') { const reveal=action.payload?.reveal; if (reveal && typeof reveal.title==='string' && reveal.title.trim()) { state.answerVisible=true; state.phase='revealed'; state.reveal={title:reveal.title.trim(),artist:typeof reveal.artist==='string'?reveal.artist:'',year:reveal.year,spotifyUri:reveal.spotifyUri}; state.lastAction='Answer revealed' } else { state.answerVisible=false; state.lastAction='No reveal answer metadata available' } }
+    if (action.type === 'reveal') { const reveal=action.payload?.reveal; if (reveal && typeof reveal.title==='string' && reveal.title.trim()) { state.answerVisible=true; state.phase='revealed'; state.reveal={title:reveal.title.trim(),artist:typeof reveal.artist==='string'?reveal.artist:'',year:reveal.year,spotifyUri:reveal.spotifyUri}; state.lastAction='Answer revealed'; io.emit('playback:pause') } else { state.answerVisible=false; state.lastAction='No reveal answer metadata available' } }
     if (action.type === 'buzz:reset') { state.buzzWinner=null; buzzLocks.clear(); state.lastAction='Buzzers reset' }
     if (action.type === 'score:award') { const p=state.players.find(x=>x.id===action.payload?.playerId); if(p){p.score+=action.payload?.points??0;p.roundScore+=action.payload?.points??0;p.correct++;p.answers++;state.lastAction=`${p.name} awarded ${action.payload?.points??0} points`} }
     if (action.type === 'score:deduct') { const p=state.players.find(x=>x.id===action.payload?.playerId); if(p){p.score-=action.payload?.points??0;p.roundScore-=action.payload?.points??0;p.answers++;state.lastAction=`${p.name} lost ${action.payload?.points??0} points`} }
@@ -79,13 +78,13 @@ io.on('connection', socket => {
       state.lastAction='Question active — buzzers unlocked'
     }
     if (action.type === 'judgement:correct') {
-      if (state.buzzWinner) { const p=state.buzzWinner.player; const points=Number(action.payload?.points)||0; p.score+=points; p.roundScore+=points; p.correct++; p.answers++; state.lastAction=`${p.name} answered correctly — ${points} points awarded` }
+      if (state.buzzWinner) { const p=state.buzzWinner.player; const points=Number(action.payload?.points)||0; p.score+=points; p.roundScore+=points; p.correct++; p.answers++; state.lastAction=`${p.name} answered correctly — ${points} points awarded`; io.emit('playback:pause') }
     }
     if (action.type === 'judgement:incorrect') {
       state.buzzWinner=null; buzzLocks.clear(); state.phase='round'; state.lastAction='Incorrect — remaining buzzers unlocked'; io.emit('playback:resume')
       if (state.timerRemaining>0 && !state.timerRunning) { state.timerRunning=true; clearInterval(timerHandle); timerHandle=setInterval(()=>{if(state.timerRemaining<=0){state.timerRunning=false;clearInterval(timerHandle);broadcast();return}state.timerRemaining--;broadcast()},1000) }
     }
-    if (action.type === 'question:next') { state.questionIndex++; state.phase='lobby'; state.answerVisible=false; state.reveal=null; state.buzzWinner=null; buzzLocks.clear(); clearInterval(timerHandle); state.timerRunning=false; state.timerRemaining=30; state.lastAction='Ready for next question' }
+    if (action.type === 'question:next') { state.questionIndex++; state.phase='lobby'; state.answerVisible=false; state.reveal=null; state.buzzWinner=null; buzzLocks.clear(); clearInterval(timerHandle); state.timerRunning=false; state.timerRemaining=30; state.lastAction='Ready for next question'; io.emit('playback:pause') }
     if (action.type === 'players:clear') {
       clearInterval(timerHandle)
       state.players=[]; state.buzzWinner=null; buzzLocks.clear(); playersBySocket.clear(); state.timerRunning=false; state.answerVisible=false; state.reveal=null; state.phase='lobby'; state.lastAction='All players deleted'
@@ -133,7 +132,6 @@ app.get('/api/spotify/login',(req,res)=>{
   const clientId=process.env.SPOTIFY_CLIENT_ID
   if(!clientId) return res.status(500).json({error:'SPOTIFY_CLIENT_ID is not configured'})
   const scopes=['streaming','user-read-email','user-read-private','playlist-read-private','playlist-read-collaborative','user-modify-playback-state','user-read-playback-state']
-  console.log('[Spotify TEMP] OAuth scopes requested:', scopes.join(' '))
   const params=new URLSearchParams({response_type:'code',client_id:clientId,scope:scopes.join(' '),redirect_uri:process.env.SPOTIFY_REDIRECT_URI||'http://localhost:3001/api/spotify/callback',show_dialog:req.query.force==='1'?'true':'true'})
   res.redirect(`https://accounts.spotify.com/authorize?${params}`)
 })
@@ -145,14 +143,12 @@ app.get('/api/spotify/callback',async(req,res)=>{
   const auth=Buffer.from(`${process.env.SPOTIFY_CLIENT_ID}:${process.env.SPOTIFY_CLIENT_SECRET}`).toString('base64')
   const response=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{Authorization:`Basic ${auth}`,'Content-Type':'application/x-www-form-urlencoded'},body})
   const data=await response.json() as any
-  console.log('[Spotify TEMP] Token response status:', response.status)
-  console.log('[Spotify TEMP] Granted scopes:', data.scope || '(none returned)')
   grantedSpotifyScopes=typeof data.scope==='string'?data.scope:''
   if(data.access_token){
     spotifyTokens={accessToken:data.access_token,refreshToken:data.refresh_token,expiresAt:Date.now()+data.expires_in*1000}
     try{const accountResponse=await fetch('https://api.spotify.com/v1/me',{headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`}});const account=await accountResponse.json() as any;if(accountResponse.ok){spotifyAccountName=account.display_name||account.id||'';spotifyUserId=account.id||''}}catch{spotifyAccountName='';spotifyUserId='' }
     res.redirect('/quizmaster?spotify=connected')
-  } else {console.log('[Spotify TEMP] Token exchange full response:', JSON.stringify(data));res.redirect('/quizmaster?spotify=error')}
+  } else {res.redirect('/quizmaster?spotify=error')}
 })
 
 app.get('/api/spotify/playlists',async(_req,res)=>{
@@ -160,9 +156,6 @@ app.get('/api/spotify/playlists',async(_req,res)=>{
   const endpoint='https://api.spotify.com/v1/me/playlists?limit=50'
   const response=await fetch(endpoint,{headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`}})
   const bodyText=await response.text()
-  console.log('[Spotify TEMP] /me/playlists endpoint:', endpoint)
-  console.log('[Spotify TEMP] /me/playlists response status:', response.status)
-  console.log('[Spotify TEMP] /me/playlists full response:', bodyText)
   let body:any
   try{body=JSON.parse(bodyText)}catch{body={raw:bodyText}}
   res.status(response.status).json(body)
@@ -208,19 +201,11 @@ app.get('/api/spotify/playlist/:id/tracks',async(req,res)=>{
       album:track.album?.name?{name:track.album.name,release_date:track.album.release_date||''}:{name:'',release_date:''}
     }))
 
-  console.log('[Spotify playlist loader] endpoint:',endpoint)
-  console.log('[Spotify playlist loader] status:',response.status)
-  console.log('[Spotify playlist loader] typeof playlist.items:', typeof playlist?.items)
-  console.log('[Spotify playlist loader] raw items:',rawItems.length)
-  console.log('[Spotify playlist loader] first raw item:',JSON.stringify(rawItems[0]??null))
-  console.log('[Spotify playlist loader] tracks.total:',playlist?.tracks?.total??'(missing)')
-  console.log('[Spotify playlist loader] filtered tracks:',items.length)
-
   res.status(200).json({items:items.map((track:any)=>({track}))})
 })
 
 app.get('/api/spotify/token',(req,res)=>{if(!spotifyTokens||Date.now()>=spotifyTokens.expiresAt)return res.status(401).json({error:'Spotify login required'});res.json({accessToken:spotifyTokens.accessToken})})
-app.post('/api/spotify/play',async(req,res)=>{if(!spotifyTokens)return res.status(401).json({error:'Spotify login required'});playbackTokenFingerprint=spotifyTokenFingerprint(spotifyTokens.accessToken);console.log('[Spotify TEMP] Playback request token fingerprint:', playbackTokenFingerprint);const {uri,position_ms=0,device_id}=req.body||{};if(!uri)return res.status(400).json({error:'Spotify URI required'});const url=device_id?`https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(device_id)}`:'https://api.spotify.com/v1/me/player/play';const response=await fetch(url,{method:'PUT',headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({uris:[uri],position_ms:Number(position_ms)||0})});res.status(response.status).send(response.status===204?'':await response.text())})
+app.post('/api/spotify/play',async(req,res)=>{if(!spotifyTokens)return res.status(401).json({error:'Spotify login required'});const {uri,position_ms=0,device_id}=req.body||{};if(!uri)return res.status(400).json({error:'Spotify URI required'});const url=device_id?`https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(device_id)}`:'https://api.spotify.com/v1/me/player/play';const response=await fetch(url,{method:'PUT',headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({uris:[uri],position_ms:Number(position_ms)||0})});res.status(response.status).send(response.status===204?'':await response.text())})
 app.post('/api/spotify/pause',async(_req,res)=>{if(!spotifyTokens)return res.status(401).json({error:'Spotify login required'});const response=await fetch('https://api.spotify.com/v1/me/player/pause',{method:'PUT',headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`}});res.status(response.status).send(response.status===204?'':await response.text())})
 app.post('/api/spotify/transfer',async(req,res)=>{if(!spotifyTokens)return res.status(401).json({error:'Spotify login required'});const {device_id}=req.body||{};if(!device_id)return res.status(400).json({error:'Device ID required'});const response=await fetch('https://api.spotify.com/v1/me/player',{method:'PUT',headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({device_ids:[device_id],play:false})});res.status(response.status).send(response.status===204?'':await response.text())})
 app.post('/api/spotify/seek',async(req,res)=>{if(!spotifyTokens)return res.status(401).json({error:'Spotify login required'});const position=Math.max(0,Number(req.body?.position_ms)||0);const deviceId=req.body?.device_id?`&device_id=${encodeURIComponent(req.body.device_id)}`:'';const response=await fetch(`https://api.spotify.com/v1/me/player/seek?position_ms=${position}${deviceId}`,{method:'PUT',headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`}});res.status(response.status).send(response.status===204?'':await response.text())})
@@ -229,7 +214,6 @@ app.post('/api/spotify/disconnect',(_req,res)=>{
   grantedSpotifyScopes=''
   spotifyAccountName=''
   spotifyUserId=''
-  playbackTokenFingerprint=''
   res.json({configured:Boolean(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET),connected:false,accountName:'',scopes:''})
 })
 
@@ -244,33 +228,3 @@ if(fs.existsSync(dist)){app.use(express.static(dist));app.use((req,res,next)=>{i
 
 const port=Number(process.env.PORT||3001)
 httpServer.listen(port,'0.0.0.0',()=>console.log(`Molly's Music Quiz listening on http://0.0.0.0:${port}`))
-
-const spotifyTokenFingerprint = (token:string) => crypto.createHash('sha256').update(token).digest('hex').slice(0,12)
-
-app.get('/api/spotify/playlist/:id/raw',async(req,res)=>{
-  if(!spotifyTokens) return res.status(401).json({error:'Spotify login required'})
-  const playlistId=encodeURIComponent(req.params.id)
-  const endpoint=`https://api.spotify.com/v1/playlists/${playlistId}`
-  const response=await fetch(endpoint,{headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`,Accept:'application/json'}})
-  const bodyText=await response.text()
-  let body:any
-  try{body=JSON.parse(bodyText)}catch{body={raw:bodyText}}
-
-  const tracksTotal=body?.tracks?.total
-  const items=Array.isArray(body?.items)?body.items:Array.isArray(body?.tracks?.items)?body.tracks.items:[]
-  const firstThree=items.slice(0,3).map((item:any)=>({
-    itemType:item?.track?.type||item?.episode?.type||item?.item?.type||null,
-    uri:item?.track?.uri||item?.episode?.uri||item?.item?.uri||item?.uri||null,
-    isLocal:item?.is_local??null,
-    trackName:item?.track?.name||item?.item?.name||null,
-    episodeName:item?.episode?.name||null
-  }))
-
-  console.log('[Spotify RAW playlist] endpoint:',endpoint)
-  console.log('[Spotify RAW playlist] status:',response.status)
-  console.log('[Spotify RAW playlist] tracks.total:',tracksTotal??'(missing)')
-  console.log('[Spotify RAW playlist] first 3 items:',JSON.stringify(firstThree))
-  console.log('[Spotify RAW playlist] full response:',bodyText)
-
-  res.status(response.status).json(body)
-})
