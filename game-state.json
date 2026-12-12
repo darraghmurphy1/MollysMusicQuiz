@@ -1,0 +1,33 @@
+{
+  "phase": "revealed",
+  "roundIndex": 5,
+  "questionIndex": 0,
+  "players": [
+    {
+      "id": "eb38fd5e-53e6-48ab-b6f8-3f2f204b4487",
+      "name": "Darragh",
+      "colour": "pink",
+      "score": 0,
+      "roundScore": 0,
+      "buzzes": 0,
+      "correct": 0,
+      "answers": 0
+    },
+    {
+      "id": "91dd2aa1-e7af-44e8-b7a6-ec61b53c261d",
+      "name": "Molly",
+      "colour": "blue",
+      "score": 0,
+      "roundScore": 0,
+      "buzzes": 3,
+      "correct": 0,
+      "answers": 0
+    }
+  ],
+  "buzzWinner": null,
+  "timerRemaining": 16,
+  "timerRunning": true,
+  "answerVisible": true,
+  "reveal": null,
+  "lastAction": "Answer revealed"
+}
