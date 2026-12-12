@@ -44,6 +44,10 @@ function QuizmasterMode(){
   const [clipStartMs,setClipStartMs]=useState(25000)
   const [clipDurationSeconds,setClipDurationSeconds]=useState(15)
   const [playlistStatus,setPlaylistStatus]=useState<{ok:boolean;message:string;trackCount?:number}>({ok:true,message:'No playlist loaded'})
+  const [roundTracks,setRoundTracks]=useState<any[][]>([[],[],[],[],[],[]])
+  const [lyricSettings,setLyricSettings]=useState<{startMs:number;durationSeconds:number}[]>(() => Array.from({length:20},()=>({startMs:25000,durationSeconds:15})))
+  const [connectionEditors,setConnectionEditors]=useState<{question:string;songA:string;songB:string;songC:string;answer:string}[]>(() => Array.from({length:10},()=>({question:'',songA:'',songB:'',songC:'',answer:''})))
+  const [songAwards,setSongAwards]=useState<Record<string,boolean>>({})
   const playerRef=useRef<any>(null)
   const clipTimerRef=useRef<any>(null)
 
@@ -73,10 +77,26 @@ function QuizmasterMode(){
   },[spotifyConnected])
 
   const send=(type:string,payload?:any)=>socket?.emit('quizmaster:action',{type,payload})
+  const award= (points:number)=>{if(!state?.buzzWinner)return;socket?.emit('quizmaster:action',{type:'score:award',payload:{playerId:state.buzzWinner.player.id,points}})}
   const startQuestion=async()=>{await playClip();send('question:start',{seconds:30})}
-  const nextQuestion=async()=>{await pausePlayback();setQuestion(q=>q+1);send('question:next')}
-  const reveal=()=>{pausePlayback();const track=tracks[question-1];send('reveal',{reveal:track?{title:track.name,artist:track.artists?.map((a:any)=>a.name).join(', ')||'',year:track.album?.release_date?.slice(0,4),spotifyUri:track.uri}:{title:'Verbal Answer',artist:'Correct answer judged by the quizmaster'}})}
-  const correct=()=>{pausePlayback();send('judgement:correct',{points})}
+  const nextQuestion=async()=>{await pausePlayback();const max=state?.roundIndex===3?20:state?.roundIndex===5?20:state?.roundIndex===4?10:10;setQuestion(q=>Math.min(max,q+1));send('question:next')}
+  const reveal=()=>{
+    pausePlayback()
+    const round=state?.roundIndex||0
+    const track=tracks[question-1]
+    const connection=connectionEditors[question-1]
+    const reveal=round===2
+      ?{title:`The year was ${track?.album?.release_date?.slice(0,4)||'revealed after judging'}`,artist:'',year:Number(track?.album?.release_date?.slice(0,4)||0)||undefined,spotifyUri:track?.uri}
+      :round===4
+        ?{title:connection.answer||'Connection',artist:'',spotifyUri:track?.uri}
+        :round===3
+          ?{title:'Lyric answer',artist:'Read by the quizmaster',spotifyUri:track?.uri}
+          :track?{title:track.name,artist:track.artists?.map((a:any)=>a.name).join(', ')||'',year:track.album?.release_date?.slice(0,4),spotifyUri:track.uri}:{title:'Answer',artist:''}
+    send('reveal',{reveal})
+  }
+  const awardSong=()=>{if(!state?.buzzWinner)return;const key=`${state.roundIndex}-${question}-${state.buzzWinner.player.id}`;setSongAwards(previous=>({...previous,[key]:true}));award(1)}
+  const awardArtist=()=>{if(!state?.buzzWinner)return;const key=`${state.roundIndex}-${question}-${state.buzzWinner.player.id}`;if(songAwards[key])award(1)}
+  const awardPoints=(points:number)=>award(points)
   const incorrect=()=>send('judgement:incorrect')
 
   const roundConfigs=[
@@ -88,10 +108,10 @@ function QuizmasterMode(){
     {points:1,duration:5},
   ]
   const selectRound=(roundIndex:number)=>{
-    const config=roundConfigs[roundIndex]
-    setPoints(config.points)
-    setClipDurationSeconds(config.duration)
+    setPoints(roundIndex===2||roundIndex===4?3:1)
     setQuestion(1)
+    setTracks(roundTracks[roundIndex]||[])
+    setPlaylistStatus({ok:true,message:roundTracks[roundIndex]?.length?'Playlist loaded':'Select and load this round playlist',trackCount:roundTracks[roundIndex]?.length||0})
     send('round:select',{roundIndex})
   }
 
@@ -105,12 +125,27 @@ function QuizmasterMode(){
       const items=Array.isArray(data?.items)?data.items.map((item:any)=>item.track).filter((track:any)=>track?.uri):[]
       if(items.length===0){setPlaylistStatus({ok:false,message:'No playable tracks found',trackCount:0});return}
       setTracks(items)
+      setRoundTracks(previous=>previous.map((round,index)=>index===state.roundIndex?items:round))
       setQuestion(1)
       setPlaylistStatus({ok:true,message:'Playlist loaded',trackCount:items.length})
     }catch{setPlaylistStatus({ok:false,message:'Playlist could not be loaded',trackCount:0})}
   }
 
-  const playClip=async()=>{const track=tracks[question-1];if(!track?.uri){setPlaybackError('Load a playlist before starting the question');return false}try{setPlaybackError('');const r=await fetch('/api/spotify/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({uri:track.uri,position_ms:clipStartMs,device_id:deviceId||undefined})});if(!r.ok)throw new Error(await r.text()||'Spotify could not start playback');if(clipTimerRef.current)clearTimeout(clipTimerRef.current);clipTimerRef.current=setTimeout(()=>pausePlayback(),clipDurationSeconds*1000);return true}catch(e:any){setPlaybackError(e.message||'Spotify playback failed');return false}}
+  const playClip=async()=>{
+    const round=state?.roundIndex||0
+    if(round===4){
+      const editor=connectionEditors[question-1]
+      const uris=[editor.songA,editor.songB,editor.songC].filter(Boolean)
+      if(uris.length===0){setPlaybackError('Choose three songs in the connection editor');return false}
+      try{setPlaybackError('');for(let i=0;i<uris.length;i++){const r=await fetch('/api/spotify/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({uri:uris[i],position_ms:0,device_id:deviceId||undefined})});if(!r.ok)throw new Error(await r.text()||'Spotify could not start playback');if(i<uris.length-1)await new Promise(resolve=>setTimeout(resolve,5000))}return true}catch(e:any){setPlaybackError(e.message||'Spotify playback failed');return false}
+    }
+    const track=tracks[question-1]
+    if(!track?.uri){setPlaybackError('Load this round playlist before starting the question');return false}
+    const lyric=lyricSettings[question-1]
+    const start=round===3?lyric.startMs:clipStartMs
+    const duration=round===3?lyric.durationSeconds:clipDurationSeconds
+    try{setPlaybackError('');const r=await fetch('/api/spotify/play',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({uri:track.uri,position_ms:start,device_id:deviceId||undefined})});if(!r.ok)throw new Error(await r.text()||'Spotify could not start playback');if(clipTimerRef.current)clearTimeout(clipTimerRef.current);clipTimerRef.current=setTimeout(()=>pausePlayback(),duration*1000);return true}catch(e:any){setPlaybackError(e.message||'Spotify playback failed');return false}
+  }
   const pausePlayback=async()=>{try{const r=await fetch('/api/spotify/pause',{method:'POST'});if(!r.ok)throw new Error(await r.text()||'Could not pause Spotify');if(clipTimerRef.current)clearTimeout(clipTimerRef.current);setPlaybackError('')}catch(e:any){setPlaybackError(e.message||'Could not pause Spotify')}}
   const resumePlayback=async()=>{if(playerRef.current){try{await playerRef.current.resume();setPlaybackError('');return}catch{}}await playClip()}
 
@@ -134,7 +169,40 @@ function QuizmasterMode(){
 
   const currentTrack=tracks[question-1]
 
-  return <main className="quizmaster"><header><Logo small/><div className="qm-status spotify-session"><span className={spotifyConnected?'live':''}/><b> SPOTIFY {spotifyConnected?'CONNECTED':'NOT CONNECTED'}</b>{spotifyConfigured&&window.location.protocol==='https:'&&!spotifyConnected&&<div className="spotify-session-controls"><a href="/api/spotify/login?force=1">CONNECT SPOTIFY</a></div>}</div></header><div className="qm-layout"><aside className="left-panel"><h3>GAME CONTROL</h3>{spotifyConfigured&&spotifyConnected&&window.location.protocol==='https:'?<><label>Spotify playlist<select value={playlist} onChange={e=>setPlaylist(e.target.value)}><option value="">Choose playlist</option>{playlists.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label><button onClick={load} className="secondary">LOAD PLAYLIST</button><div className={`playlist-status ${playlistStatus.ok?'success':'failure'}`}><strong>{playlistStatus.message}</strong>{typeof playlistStatus.trackCount==='number'&&<span>{playlistStatus.trackCount} tracks loaded</span>}</div>{playbackError&&<div className="playback-error">{playbackError}</div>}</>:<div className="spotify-unavailable"><b>SPOTIFY REQUIRED</b><span>Connect Spotify before loading a playlist.</span></div>}<h3>PLAYERS</h3><button className="delete-players" disabled={!state?.players.length} onClick={deletePlayers}>DELETE PLAYERS</button>{state?.players.map(p=><div className="qm-player" style={{borderLeft:`5px solid ${colours[p.colour]}`}}><b>{p.name}</b><strong>{p.score}</strong></div>)}</aside><section className="console"><div className="round-tabs">{ROUND_NAMES.map((r,i)=><button className={state?.roundIndex===i?'active':''} onClick={()=>selectRound(i)} key={r}>{i+1}</button>)}</div><div className="question-card"><small>TRACK {question} / {tracks.length||0}</small><h1>{currentTrack?.name||ROUND_NAMES[state?.roundIndex||0]}</h1><p>{currentTrack?.artists?.map((a:any)=>a.name).join(', ')||'Load a playlist to begin'}</p></div><label className="points-entry">CORRECT POINTS<input type="number" min="1" max="20" value={points} onChange={e=>setPoints(Math.max(1,Number(e.target.value)||1))}/></label><div className="game-flow"><button className="start-question" onClick={startQuestion}>▶ START QUESTION</button>{state?.buzzWinner&&<div className="winning-player" style={{borderColor:colours[state.buzzWinner.player.colour]}}>FIRST BUZZ: <b>{state.buzzWinner.player.name}</b></div>}<button className="correct" onClick={correct} disabled={!state?.buzzWinner}>✅ CORRECT (+{points})</button><button className="incorrect" onClick={incorrect} disabled={!state?.buzzWinner}>❌ INCORRECT</button><button className="reveal" onClick={reveal}>REVEAL ANSWER</button><button className="next" onClick={nextQuestion}>NEXT QUESTION</button></div><button onClick={()=>send('emergency')} className="danger emergency">EMERGENCY STOP</button></section></div></main>
+  return <main className="quizmaster">
+    <header><Logo small/><div className="qm-status"><span className={spotifyConnected?'live':''}/><b>{spotifyConnected?'SPOTIFY CONNECTED':'SPOTIFY NOT CONNECTED'}</b>{spotifyConfigured&&window.location.protocol==='https:'&&!spotifyConnected&&<a href="/api/spotify/login?force=1"> CONNECT SPOTIFY</a>}</div></header>
+    <div className="qm-layout">
+      <aside className="left-panel">
+        <h3>ROUNDS</h3>
+        <div className="round-selector">
+          {['QUICKFIRE','QUICKFIRE','GUESS THE YEAR','FINISH THE LYRIC','CONNECTIONS','FINAL QUICKFIRE'].map((name,i)=><button key={name+i} className={state?.roundIndex===i?'active':''} onClick={()=>selectRound(i)}><small>ROUND {i+1}</small><b>{name}</b></button>)}
+        </div>
+        {spotifyConnected&&<><label>PLAYLIST FOR ROUND {state?.roundIndex+1}<select value={playlist} onChange={e=>setPlaylist(e.target.value)}><option value="">Choose playlist</option>{playlists.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label><button className="secondary" onClick={load}>LOAD PLAYLIST</button></>}
+        <div className={`playlist-status ${playlistStatus.ok?'success':'failure'}`}><strong>{playlistStatus.message}</strong>{typeof playlistStatus.trackCount==='number'&&<span>{playlistStatus.trackCount} tracks loaded</span>}</div>
+        {playbackError&&<div className="playback-error">{playbackError}</div>}
+        <h3>PLAYERS</h3><button className="delete-players" disabled={!state?.players.length} onClick={deletePlayers}>DELETE PLAYERS</button>{state?.players.map(p=><div className="qm-player" style={{borderLeft:`5px solid ${colours[p.colour]}`}}><b>{p.name}</b><strong>{p.score}</strong></div>)}
+      </aside>
+      <section className="console">
+        <div className="question-card"><small>CURRENT QUESTION — ROUND {state?.roundIndex+1}</small><h1>{question} / {(state?.roundIndex===3||state?.roundIndex===5)?20:(state?.roundIndex===4)?10:10}</h1><p>{['Quickfire','Quickfire','Guess The Year','Finish The Lyric','Connections','Final Quickfire'][state?.roundIndex||0]}</p></div>
+
+        {(state?.roundIndex===3)&&<div className="round-editor"><b>LYRIC CLIP {question}</b><label>Song<select value={tracks[question-1]?.uri||''} onChange={e=>{const next=[...tracks];next[question-1]=tracks.find(t=>t.uri===e.target.value)||next[question-1];setTracks(next)}}><option value="">Choose song</option>{roundTracks[3]?.map((track:any)=><option value={track.uri} key={track.uri}>{track.name}</option>)}</select></label><label>Start time (seconds)<input type="number" min="0" value={Math.round(lyricSettings[question-1].startMs/1000)} onChange={e=>setLyricSettings(previous=>previous.map((setting,i)=>i===question-1?{...setting,startMs:Math.max(0,Number(e.target.value)||0)*1000}:setting))}/></label><label>Duration (seconds)<input type="number" min="1" value={lyricSettings[question-1].durationSeconds} onChange={e=>setLyricSettings(previous=>previous.map((setting,i)=>i===question-1?{...setting,durationSeconds:Math.max(1,Number(e.target.value)||1)}:setting))}/></label></div>}
+
+        {(state?.roundIndex===4)&&<div className="round-editor"><b>CONNECTION QUESTION {question}</b><label>Question<input value={connectionEditors[question-1].question} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,question:e.target.value}:item))}/></label><label>Song A<select value={connectionEditors[question-1].songA} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,songA:e.target.value}:item))}><option value="">Choose song</option>{roundTracks[4]?.map((track:any)=><option value={track.uri} key={track.uri}>{track.name}</option>)}</select></label><label>Song B<select value={connectionEditors[question-1].songB} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,songB:e.target.value}:item))}><option value="">Choose song</option>{roundTracks[4]?.map((track:any)=><option value={track.uri} key={track.uri}>{track.name}</option>)}</select></label><label>Song C<select value={connectionEditors[question-1].songC} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,songC:e.target.value}:item))}><option value="">Choose song</option>{roundTracks[4]?.map((track:any)=><option value={track.uri} key={track.uri}>{track.name}</option>)}</select></label><label>Connection answer<input value={connectionEditors[question-1].answer} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,answer:e.target.value}:item))}/></label></div>}
+
+        {state?.buzzWinner&&<div className="winning-player" style={{borderColor:colours[state.buzzWinner.player.colour]}}>FIRST BUZZ: <b>{state.buzzWinner.player.name}</b></div>}
+        <div className="game-flow">
+          <button className="start-question" onClick={startQuestion}>START QUESTION</button>
+          {state?.buzzWinner&&<button className="incorrect" onClick={incorrect}>INCORRECT</button>}
+          {(state?.roundIndex===0||state?.roundIndex===1)&&<><button className="correct" onClick={awardSong} disabled={!state?.buzzWinner}>+1 SONG</button><button className="correct" onClick={awardArtist} disabled={!state?.buzzWinner||!songAwards[`${state.roundIndex}-${question}-${state.buzzWinner?.player.id}`]}>+1 ARTIST</button><button className="reveal" onClick={reveal}>REVEAL</button></>}
+          {state?.roundIndex===2&&<><button className="correct" onClick={()=>awardPoints(3)} disabled={!state?.buzzWinner}>+3</button><button className="correct" onClick={()=>awardPoints(2)} disabled={!state?.buzzWinner}>+2</button><button className="correct" onClick={()=>awardPoints(1)} disabled={!state?.buzzWinner}>+1</button><button className="reveal" onClick={reveal}>REVEAL YEAR</button></>}
+          {state?.roundIndex===3&&<><button className="correct" onClick={()=>awardPoints(1)} disabled={!state?.buzzWinner}>CORRECT +1</button><button className="reveal" onClick={reveal}>REVEAL</button></>}
+          {state?.roundIndex===4&&<><button className="correct" onClick={()=>awardPoints(3)} disabled={!state?.buzzWinner}>+3</button><button className="correct" onClick={()=>awardPoints(2)} disabled={!state?.buzzWinner}>+2</button><button className="correct" onClick={()=>awardPoints(1)} disabled={!state?.buzzWinner}>+1</button><button className="reveal" onClick={reveal}>REVEAL CONNECTION</button></>}
+          {state?.roundIndex===5&&<><button className="correct" onClick={()=>awardPoints(1)} disabled={!state?.buzzWinner}>CORRECT +1</button><button className="reveal" onClick={reveal}>REVEAL</button></>}
+          <button className="next" onClick={nextQuestion}>NEXT QUESTION</button>
+        </div>
+      </section>
+    </div>
+  </main>
 }
 
 export default function App(){const connect=useStore(s=>s.connect);useEffect(()=>connect(),[connect]);const path=window.location.pathname;return <>{path.startsWith('/quizmaster')?<QuizmasterMode/>:path.startsWith('/display')?<DisplayMode/>:<PlayerMode/>}</>}

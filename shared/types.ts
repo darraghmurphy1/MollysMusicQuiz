@@ -14,4 +14,4 @@ export interface GameState {
   lastAction: string
 }
 export interface TrackReveal { title: string; artist: string; year?: number; album?: string; spotifyUri?: string }
-export const ROUND_NAMES = ['Round 1','Round 2','Round 3','Round 4','Round 5','Final Round']
+export const ROUND_NAMES = ['Quickfire','Quickfire','Guess The Year','Finish The Lyric','Connections','Final Quickfire']
