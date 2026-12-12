@@ -2,32 +2,11 @@
   "phase": "lobby",
   "roundIndex": 0,
   "questionIndex": 5,
-  "players": [
-    {
-      "id": "eb38fd5e-53e6-48ab-b6f8-3f2f204b4487",
-      "name": "Darragh",
-      "colour": "pink",
-      "score": 0,
-      "roundScore": 0,
-      "buzzes": 0,
-      "correct": 2,
-      "answers": 4
-    },
-    {
-      "id": "91dd2aa1-e7af-44e8-b7a6-ec61b53c261d",
-      "name": "Molly",
-      "colour": "blue",
-      "score": 32,
-      "roundScore": 32,
-      "buzzes": 16,
-      "correct": 18,
-      "answers": 20
-    }
-  ],
+  "players": [],
   "buzzWinner": null,
   "timerRemaining": 30,
   "timerRunning": false,
   "answerVisible": false,
   "reveal": null,
-  "lastAction": "Ready for next question"
+  "lastAction": "All players deleted"
 }
