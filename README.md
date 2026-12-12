@@ -1,6 +1,6 @@
 # Molly's Christmas Music Extravaganza
 
-A local-network, professional-style Christmas music quiz for three phone players, an audience display, and a quizmaster. Built with React, TypeScript, Vite, Tailwind CSS, Framer Motion, Express, Socket.IO, and the Spotify Web API.
+A local-network, professional-style Christmas music quiz for ten phone players, an audience display, and a quizmaster. Built with React, TypeScript, Vite, Tailwind CSS, Framer Motion, Express, Socket.IO, and the Spotify Web API.
 
 ## Routes
 

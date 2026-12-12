@@ -1,4 +1,4 @@
-export type PlayerColour = 'pink' | 'blue' | 'lime'
+export type PlayerColour = 'pink' | 'blue' | 'lime' | 'purple' | 'orange' | 'cyan' | 'yellow' | 'red' | 'white' | 'teal'
 export interface Player { id: string; name: string; colour: PlayerColour; score: number; roundScore: number; buzzes: number; correct: number; answers: number }
 export interface BuzzWinner { player: Player; timestamp: number; latency: number }
 export interface GameState {

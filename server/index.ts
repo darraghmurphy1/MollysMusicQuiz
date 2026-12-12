@@ -16,7 +16,8 @@ app.use(express.json())
 const httpServer = createServer(app)
 const io = new Server(httpServer, { cors: { origin: '*', methods: ['GET','POST'] } })
 
-const colours: PlayerColour[] = ['pink','blue','lime']
+const MAX_PLAYERS = 10
+const colours: PlayerColour[] = ['pink','blue','lime','purple','orange','cyan','yellow','red','white','teal']
 const state: GameState = { phase:'lobby', roundIndex:0, questionIndex:0, players:[], buzzWinner:null, timerRemaining:30, timerRunning:false, answerVisible:false, reveal:null, lastAction:'Waiting for players' }
 const playersBySocket = new Map<string,string>()
 const buzzLocks = new Set<string>()
@@ -37,7 +38,7 @@ io.on('connection', socket => {
     if (!cleanName) return
     const existing = reconnectId ? state.players.find(p => p.id === reconnectId) : undefined
     if (existing) { playersBySocket.set(socket.id, existing.id); socket.emit('player:assigned', existing); broadcast(); return }
-    if (state.players.length >= 3) { socket.emit('player:error','The three player places are full'); return }
+    if (state.players.length >= MAX_PLAYERS) { socket.emit('player:error','All ten player places are full'); return }
     const player: Player = { id:crypto.randomUUID(), name:cleanName, colour:colours[state.players.length], score:0, roundScore:0, buzzes:0, correct:0, answers:0 }
     state.players.push(player); playersBySocket.set(socket.id,player.id); socket.emit('player:assigned',player); state.lastAction=`${player.name} joined the show`; broadcast()
   })
@@ -81,6 +82,11 @@ io.on('connection', socket => {
       if (state.timerRemaining>0 && !state.timerRunning) { state.timerRunning=true; clearInterval(timerHandle); timerHandle=setInterval(()=>{if(state.timerRemaining<=0){state.timerRunning=false;clearInterval(timerHandle);broadcast();return}state.timerRemaining--;broadcast()},1000) }
     }
     if (action.type === 'question:next') { state.questionIndex++; state.phase='lobby'; state.answerVisible=false; state.reveal=null; state.buzzWinner=null; buzzLocks.clear(); clearInterval(timerHandle); state.timerRunning=false; state.timerRemaining=30; state.lastAction='Ready for next question' }
+    if (action.type === 'players:clear') {
+      clearInterval(timerHandle)
+      state.players=[]; state.buzzWinner=null; buzzLocks.clear(); playersBySocket.clear(); state.timerRunning=false; state.answerVisible=false; state.reveal=null; state.phase='lobby'; state.lastAction='All players deleted'
+      io.emit('players:cleared')
+    }
     saveState(); broadcast()
   })
 
