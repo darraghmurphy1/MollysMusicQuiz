@@ -76,9 +76,18 @@ Set `NODE_ENV=production` automatically through the start script and open `http:
 
 For permanent LAN hosting, reserve a DHCP IP address for the PC and run `npm start` as a scheduled task or on startup.
 
-## Spotify setup
+## Optional Spotify integration
 
-The quizmaster uses Spotify OAuth to retrieve playlists and track metadata. Playback control is intended for the Quizmaster's authenticated Premium Spotify account through the Web Playback SDK. The server only exposes answer metadata after the reveal action. Do not expose the quizmaster route publicly.
+Spotify authentication and playback are optional. The game, QR joining, buzzers, scoring, timers, and audience display operate normally without Spotify credentials.
+
+The quizmaster UI hides Spotify controls when credentials are absent or the deployment is not served over HTTPS. Spotify integration requires deployment to a secure HTTPS URL.
+
+## Security notes
+
+- Keep Spotify secrets on the server only.
+- HTTPS is recommended for public hosting and Spotify generally requires it for production redirects.
+- Run an auth gate around `/quizmaster` before internet exposure.
+- Restrict Socket.IO quizmaster actions with role authentication for any hosted deployment.
 
 ## Quizmaster controls
 
@@ -146,14 +155,3 @@ CREATE TABLE buzz_events (
   won BOOLEAN NOT NULL DEFAULT false
 );
 ```
-
-## Security notes
-
-- Keep Spotify secrets on the server only.
-- HTTPS is recommended for public hosting and Spotify generally requires it for production redirects.
-- Run an auth gate around `/quizmaster` before internet exposure.
-- Restrict Socket.IO quizmaster actions with role authentication for any hosted deployment.
-
-## MVP mode: Spotify Coming Soon
-
-Spotify authentication and playback are not required for the MVP. The game can run all rounds, scoring, timers, audience display, and buzzer features without Spotify credentials. Spotify services remain in the codebase and are hidden/disabled in the UI until re-enabled.

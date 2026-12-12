@@ -136,6 +136,11 @@ app.get('/api/spotify/playlist/:id/tracks',async(req,res)=>{
 app.get('/api/spotify/token',(req,res)=>{if(!spotifyTokens||Date.now()>=spotifyTokens.expiresAt)return res.status(401).json({error:'Spotify login required'});res.json({accessToken:spotifyTokens.accessToken})})
 app.post('/api/spotify/play',async(req,res)=>{if(!spotifyTokens)return res.status(401).json({error:'Spotify login required'});const {uri,position_ms=0}=req.body||{};if(!uri)return res.status(400).json({error:'Spotify URI required'});const response=await fetch('https://api.spotify.com/v1/me/player/play',{method:'PUT',headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({uris:[uri],position_ms:Number(position_ms)||0})});res.status(response.status).send(response.status===204?'':await response.text())})
 
+app.get('/api/spotify/status',(_req,res)=>{
+  const configured=Boolean(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET)
+  res.json({configured,connected:Boolean(spotifyTokens)})
+})
+
 const __dirname=path.dirname(fileURLToPath(import.meta.url))
 const dist=path.resolve(__dirname,'../dist')
 if(fs.existsSync(dist)){app.use(express.static(dist));app.use((req,res,next)=>{if(req.method==='GET'&&!req.path.startsWith('/api')&&!req.path.startsWith('/socket.io'))res.sendFile(path.join(dist,'index.html'));else next()})}
