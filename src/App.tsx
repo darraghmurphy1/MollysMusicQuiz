@@ -79,10 +79,10 @@ function QuizmasterMode(){
   const send=(type:string,payload?:any)=>socket?.emit('quizmaster:action',{type,payload})
   const award= (points:number)=>{if(!state?.buzzWinner)return;socket?.emit('quizmaster:action',{type:'score:award',payload:{playerId:state.buzzWinner.player.id,points}})}
   const startQuestion=async()=>{await playClip();send('question:start',{seconds:30})}
-  const nextQuestion=async()=>{await pausePlayback();const max=state?.roundIndex===3?20:state?.roundIndex===5?20:state?.roundIndex===4?10:10;setQuestion(q=>Math.min(max,q+1));send('question:next')}
+  const nextQuestion=async()=>{await pausePlayback();const max=roundIndex===3?20:roundIndex===5?20:roundIndex===4?10:10;setQuestion(q=>Math.min(max,q+1));send('question:next')}
   const reveal=()=>{
     pausePlayback()
-    const round=state?.roundIndex||0
+    const round=roundIndex
     const track=tracks[question-1]
     const connection=connectionEditors[question-1]
     const reveal=round===2
@@ -94,8 +94,8 @@ function QuizmasterMode(){
           :track?{title:track.name,artist:track.artists?.map((a:any)=>a.name).join(', ')||'',year:track.album?.release_date?.slice(0,4),spotifyUri:track.uri}:{title:'Answer',artist:''}
     send('reveal',{reveal})
   }
-  const awardSong=()=>{if(!state?.buzzWinner)return;const key=`${state.roundIndex}-${question}-${state.buzzWinner.player.id}`;setSongAwards(previous=>({...previous,[key]:true}));award(1)}
-  const awardArtist=()=>{if(!state?.buzzWinner)return;const key=`${state.roundIndex}-${question}-${state.buzzWinner.player.id}`;if(songAwards[key])award(1)}
+  const awardSong=()=>{if(!state?.buzzWinner)return;const key=`${roundIndex}-${question}-${state.buzzWinner.player.id}`;setSongAwards(previous=>({...previous,[key]:true}));award(1)}
+  const awardArtist=()=>{if(!state?.buzzWinner)return;const key=`${roundIndex}-${question}-${state.buzzWinner.player.id}`;if(songAwards[key])award(1)}
   const awardPoints=(points:number)=>award(points)
   const incorrect=()=>send('judgement:incorrect')
 
@@ -125,14 +125,14 @@ function QuizmasterMode(){
       const items=Array.isArray(data?.items)?data.items.map((item:any)=>item.track).filter((track:any)=>track?.uri):[]
       if(items.length===0){setPlaylistStatus({ok:false,message:'No playable tracks found',trackCount:0});return}
       setTracks(items)
-      setRoundTracks(previous=>previous.map((round,index)=>index===state.roundIndex?items:round))
+      setRoundTracks(previous=>previous.map((round,index)=>index===roundIndex?items:round))
       setQuestion(1)
       setPlaylistStatus({ok:true,message:'Playlist loaded',trackCount:items.length})
     }catch{setPlaylistStatus({ok:false,message:'Playlist could not be loaded',trackCount:0})}
   }
 
   const playClip=async()=>{
-    const round=state?.roundIndex||0
+    const round=roundIndex
     if(round===4){
       const editor=connectionEditors[question-1]
       const uris=[editor.songA,editor.songB,editor.songC].filter(Boolean)
@@ -168,6 +168,7 @@ function QuizmasterMode(){
   const reconnectSpotify=()=>{window.location.href='/api/spotify/login?force=1'}
 
   const currentTrack=tracks[question-1]
+  const roundIndex=state?.roundIndex??0
 
   return <main className="quizmaster">
     <header><Logo small/><div className="qm-status"><span className={spotifyConnected?'live':''}/><b>{spotifyConnected?'SPOTIFY CONNECTED':'SPOTIFY NOT CONNECTED'}</b>{spotifyConfigured&&window.location.protocol==='https:'&&!spotifyConnected&&<a href="/api/spotify/login?force=1"> CONNECT SPOTIFY</a>}</div></header>
@@ -175,29 +176,29 @@ function QuizmasterMode(){
       <aside className="left-panel">
         <h3>ROUNDS</h3>
         <div className="round-selector">
-          {['QUICKFIRE','QUICKFIRE','GUESS THE YEAR','FINISH THE LYRIC','CONNECTIONS','FINAL QUICKFIRE'].map((name,i)=><button key={name+i} className={state?.roundIndex===i?'active':''} onClick={()=>selectRound(i)}><small>ROUND {i+1}</small><b>{name}</b></button>)}
+          {['QUICKFIRE','QUICKFIRE','GUESS THE YEAR','FINISH THE LYRIC','CONNECTIONS','FINAL QUICKFIRE'].map((name,i)=><button key={name+i} className={roundIndex===i?'active':''} onClick={()=>selectRound(i)}><small>ROUND {i+1}</small><b>{name}</b></button>)}
         </div>
-        {spotifyConnected&&<><label>PLAYLIST FOR ROUND {state?.roundIndex+1}<select value={playlist} onChange={e=>setPlaylist(e.target.value)}><option value="">Choose playlist</option>{playlists.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label><button className="secondary" onClick={load}>LOAD PLAYLIST</button></>}
+        {spotifyConnected&&<><label>PLAYLIST FOR ROUND {roundIndex+1}<select value={playlist} onChange={e=>setPlaylist(e.target.value)}><option value="">Choose playlist</option>{playlists.map(p=><option value={p.id} key={p.id}>{p.name}</option>)}</select></label><button className="secondary" onClick={load}>LOAD PLAYLIST</button></>}
         <div className={`playlist-status ${playlistStatus.ok?'success':'failure'}`}><strong>{playlistStatus.message}</strong>{typeof playlistStatus.trackCount==='number'&&<span>{playlistStatus.trackCount} tracks loaded</span>}</div>
         {playbackError&&<div className="playback-error">{playbackError}</div>}
         <h3>PLAYERS</h3><button className="delete-players" disabled={!state?.players.length} onClick={deletePlayers}>DELETE PLAYERS</button>{state?.players.map(p=><div className="qm-player" style={{borderLeft:`5px solid ${colours[p.colour]}`}}><b>{p.name}</b><strong>{p.score}</strong></div>)}
       </aside>
       <section className="console">
-        <div className="question-card"><small>CURRENT QUESTION — ROUND {state?.roundIndex+1}</small><h1>{question} / {(state?.roundIndex===3||state?.roundIndex===5)?20:(state?.roundIndex===4)?10:10}</h1><p>{['Quickfire','Quickfire','Guess The Year','Finish The Lyric','Connections','Final Quickfire'][state?.roundIndex||0]}</p></div>
+        <div className="question-card"><small>CURRENT QUESTION — ROUND {roundIndex+1}</small><h1>{question} / {(roundIndex===3||roundIndex===5)?20:(roundIndex===4)?10:10}</h1><p>{['Quickfire','Quickfire','Guess The Year','Finish The Lyric','Connections','Final Quickfire'][roundIndex]}</p></div>
 
-        {(state?.roundIndex===3)&&<div className="round-editor"><b>LYRIC CLIP {question}</b><label>Song<select value={tracks[question-1]?.uri||''} onChange={e=>{const next=[...tracks];next[question-1]=tracks.find(t=>t.uri===e.target.value)||next[question-1];setTracks(next)}}><option value="">Choose song</option>{roundTracks[3]?.map((track:any)=><option value={track.uri} key={track.uri}>{track.name}</option>)}</select></label><label>Start time (seconds)<input type="number" min="0" value={Math.round(lyricSettings[question-1].startMs/1000)} onChange={e=>setLyricSettings(previous=>previous.map((setting,i)=>i===question-1?{...setting,startMs:Math.max(0,Number(e.target.value)||0)*1000}:setting))}/></label><label>Duration (seconds)<input type="number" min="1" value={lyricSettings[question-1].durationSeconds} onChange={e=>setLyricSettings(previous=>previous.map((setting,i)=>i===question-1?{...setting,durationSeconds:Math.max(1,Number(e.target.value)||1)}:setting))}/></label></div>}
+        {(roundIndex===3)&&<div className="round-editor"><b>LYRIC CLIP {question}</b><label>Song<select value={tracks[question-1]?.uri||''} onChange={e=>{const next=[...tracks];next[question-1]=tracks.find(t=>t.uri===e.target.value)||next[question-1];setTracks(next)}}><option value="">Choose song</option>{roundTracks[3]?.map((track:any)=><option value={track.uri} key={track.uri}>{track.name}</option>)}</select></label><label>Start time (seconds)<input type="number" min="0" value={Math.round(lyricSettings[question-1].startMs/1000)} onChange={e=>setLyricSettings(previous=>previous.map((setting,i)=>i===question-1?{...setting,startMs:Math.max(0,Number(e.target.value)||0)*1000}:setting))}/></label><label>Duration (seconds)<input type="number" min="1" value={lyricSettings[question-1].durationSeconds} onChange={e=>setLyricSettings(previous=>previous.map((setting,i)=>i===question-1?{...setting,durationSeconds:Math.max(1,Number(e.target.value)||1)}:setting))}/></label></div>}
 
-        {(state?.roundIndex===4)&&<div className="round-editor"><b>CONNECTION QUESTION {question}</b><label>Question<input value={connectionEditors[question-1].question} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,question:e.target.value}:item))}/></label><label>Song A<select value={connectionEditors[question-1].songA} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,songA:e.target.value}:item))}><option value="">Choose song</option>{roundTracks[4]?.map((track:any)=><option value={track.uri} key={track.uri}>{track.name}</option>)}</select></label><label>Song B<select value={connectionEditors[question-1].songB} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,songB:e.target.value}:item))}><option value="">Choose song</option>{roundTracks[4]?.map((track:any)=><option value={track.uri} key={track.uri}>{track.name}</option>)}</select></label><label>Song C<select value={connectionEditors[question-1].songC} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,songC:e.target.value}:item))}><option value="">Choose song</option>{roundTracks[4]?.map((track:any)=><option value={track.uri} key={track.uri}>{track.name}</option>)}</select></label><label>Connection answer<input value={connectionEditors[question-1].answer} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,answer:e.target.value}:item))}/></label></div>}
+        {(roundIndex===4)&&<div className="round-editor"><b>CONNECTION QUESTION {question}</b><label>Question<input value={connectionEditors[question-1].question} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,question:e.target.value}:item))}/></label><label>Song A<select value={connectionEditors[question-1].songA} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,songA:e.target.value}:item))}><option value="">Choose song</option>{roundTracks[4]?.map((track:any)=><option value={track.uri} key={track.uri}>{track.name}</option>)}</select></label><label>Song B<select value={connectionEditors[question-1].songB} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,songB:e.target.value}:item))}><option value="">Choose song</option>{roundTracks[4]?.map((track:any)=><option value={track.uri} key={track.uri}>{track.name}</option>)}</select></label><label>Song C<select value={connectionEditors[question-1].songC} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,songC:e.target.value}:item))}><option value="">Choose song</option>{roundTracks[4]?.map((track:any)=><option value={track.uri} key={track.uri}>{track.name}</option>)}</select></label><label>Connection answer<input value={connectionEditors[question-1].answer} onChange={e=>setConnectionEditors(previous=>previous.map((item,i)=>i===question-1?{...item,answer:e.target.value}:item))}/></label></div>}
 
         {state?.buzzWinner&&<div className="winning-player" style={{borderColor:colours[state.buzzWinner.player.colour]}}>FIRST BUZZ: <b>{state.buzzWinner.player.name}</b></div>}
         <div className="game-flow">
           <button className="start-question" onClick={startQuestion}>START QUESTION</button>
           {state?.buzzWinner&&<button className="incorrect" onClick={incorrect}>INCORRECT</button>}
-          {(state?.roundIndex===0||state?.roundIndex===1)&&<><button className="correct" onClick={awardSong} disabled={!state?.buzzWinner}>+1 SONG</button><button className="correct" onClick={awardArtist} disabled={!state?.buzzWinner||!songAwards[`${state.roundIndex}-${question}-${state.buzzWinner?.player.id}`]}>+1 ARTIST</button><button className="reveal" onClick={reveal}>REVEAL</button></>}
-          {state?.roundIndex===2&&<><button className="correct" onClick={()=>awardPoints(3)} disabled={!state?.buzzWinner}>+3</button><button className="correct" onClick={()=>awardPoints(2)} disabled={!state?.buzzWinner}>+2</button><button className="correct" onClick={()=>awardPoints(1)} disabled={!state?.buzzWinner}>+1</button><button className="reveal" onClick={reveal}>REVEAL YEAR</button></>}
-          {state?.roundIndex===3&&<><button className="correct" onClick={()=>awardPoints(1)} disabled={!state?.buzzWinner}>CORRECT +1</button><button className="reveal" onClick={reveal}>REVEAL</button></>}
-          {state?.roundIndex===4&&<><button className="correct" onClick={()=>awardPoints(3)} disabled={!state?.buzzWinner}>+3</button><button className="correct" onClick={()=>awardPoints(2)} disabled={!state?.buzzWinner}>+2</button><button className="correct" onClick={()=>awardPoints(1)} disabled={!state?.buzzWinner}>+1</button><button className="reveal" onClick={reveal}>REVEAL CONNECTION</button></>}
-          {state?.roundIndex===5&&<><button className="correct" onClick={()=>awardPoints(1)} disabled={!state?.buzzWinner}>CORRECT +1</button><button className="reveal" onClick={reveal}>REVEAL</button></>}
+          {(roundIndex===0||roundIndex===1)&&<><button className="correct" onClick={awardSong} disabled={!state?.buzzWinner}>+1 SONG</button><button className="correct" onClick={awardArtist} disabled={!state?.buzzWinner||!songAwards[`${roundIndex}-${question}-${state.buzzWinner?.player.id}`]}>+1 ARTIST</button><button className="reveal" onClick={reveal}>REVEAL</button></>}
+          {roundIndex===2&&<><button className="correct" onClick={()=>awardPoints(3)} disabled={!state?.buzzWinner}>+3</button><button className="correct" onClick={()=>awardPoints(2)} disabled={!state?.buzzWinner}>+2</button><button className="correct" onClick={()=>awardPoints(1)} disabled={!state?.buzzWinner}>+1</button><button className="reveal" onClick={reveal}>REVEAL YEAR</button></>}
+          {roundIndex===3&&<><button className="correct" onClick={()=>awardPoints(1)} disabled={!state?.buzzWinner}>CORRECT +1</button><button className="reveal" onClick={reveal}>REVEAL</button></>}
+          {roundIndex===4&&<><button className="correct" onClick={()=>awardPoints(3)} disabled={!state?.buzzWinner}>+3</button><button className="correct" onClick={()=>awardPoints(2)} disabled={!state?.buzzWinner}>+2</button><button className="correct" onClick={()=>awardPoints(1)} disabled={!state?.buzzWinner}>+1</button><button className="reveal" onClick={reveal}>REVEAL CONNECTION</button></>}
+          {roundIndex===5&&<><button className="correct" onClick={()=>awardPoints(1)} disabled={!state?.buzzWinner}>CORRECT +1</button><button className="reveal" onClick={reveal}>REVEAL</button></>}
           <button className="next" onClick={nextQuestion}>NEXT QUESTION</button>
         </div>
       </section>
