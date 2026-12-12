@@ -184,10 +184,14 @@ app.get('/api/spotify/playlist/:id/tracks',async(req,res)=>{
     return res.status(response.status).json(playlist)
   }
 
-  const rawItems=Array.isArray(playlist?.tracks?.items)?playlist.tracks.items:Array.isArray(playlist?.items)?playlist.items:[]
+  const rawItems=Array.isArray(playlist?.items)
+    ?playlist.items
+    :Array.isArray(playlist?.tracks?.items)
+      ?playlist.tracks.items
+      :[]
   const items=rawItems
-    .map((entry:any)=>entry?.track||entry?.item||entry)
-    .filter((track:any)=>track?.uri && track?.type==='track')
+    .map((entry:any)=>entry?.item||entry?.track||entry)
+    .filter((track:any)=>track?.uri && (track?.type==='track'||track?.type==null))
     .map((track:any)=>({
       id:track.id||null,
       name:track.name||'Unknown track',
@@ -244,7 +248,7 @@ app.get('/api/spotify/playlist/:id/raw',async(req,res)=>{
   try{body=JSON.parse(bodyText)}catch{body={raw:bodyText}}
 
   const tracksTotal=body?.tracks?.total
-  const items=Array.isArray(body?.tracks?.items)?body.tracks.items:Array.isArray(body?.items)?body.items:[]
+  const items=Array.isArray(body?.items)?body.items:Array.isArray(body?.tracks?.items)?body.tracks.items:[]
   const firstThree=items.slice(0,3).map((item:any)=>({
     itemType:item?.track?.type||item?.episode?.type||item?.item?.type||null,
     uri:item?.track?.uri||item?.episode?.uri||item?.item?.uri||item?.uri||null,
