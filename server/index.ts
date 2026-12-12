@@ -52,7 +52,7 @@ io.on('connection', socket => {
     state.timerRunning=false
     state.buzzWinner = { player, timestamp:sentAt, latency:receivedAt-sentAt }
     state.lastAction=`${player.name} buzzed first!`
-    io.emit('buzz:winner', state.buzzWinner); broadcast()
+    io.emit('buzz:winner', state.buzzWinner); io.emit('playback:pause'); broadcast()
   })
 
   socket.on('quizmaster:action', (action:{type:string; payload?:any}) => {
@@ -78,7 +78,7 @@ io.on('connection', socket => {
       if (state.buzzWinner) { const p=state.buzzWinner.player; const points=Number(action.payload?.points)||0; p.score+=points; p.roundScore+=points; p.correct++; p.answers++; state.lastAction=`${p.name} answered correctly — ${points} points awarded` }
     }
     if (action.type === 'judgement:incorrect') {
-      state.buzzWinner=null; buzzLocks.clear(); state.phase='round'; state.lastAction='Incorrect — remaining buzzers unlocked'
+      state.buzzWinner=null; buzzLocks.clear(); state.phase='round'; state.lastAction='Incorrect — remaining buzzers unlocked'; io.emit('playback:resume')
       if (state.timerRemaining>0 && !state.timerRunning) { state.timerRunning=true; clearInterval(timerHandle); timerHandle=setInterval(()=>{if(state.timerRemaining<=0){state.timerRunning=false;clearInterval(timerHandle);broadcast();return}state.timerRemaining--;broadcast()},1000) }
     }
     if (action.type === 'question:next') { state.questionIndex++; state.phase='lobby'; state.answerVisible=false; state.reveal=null; state.buzzWinner=null; buzzLocks.clear(); clearInterval(timerHandle); state.timerRunning=false; state.timerRemaining=30; state.lastAction='Ready for next question' }
@@ -156,7 +156,10 @@ app.get('/api/spotify/playlist/:id/tracks',async(req,res)=>{
 })
 
 app.get('/api/spotify/token',(req,res)=>{if(!spotifyTokens||Date.now()>=spotifyTokens.expiresAt)return res.status(401).json({error:'Spotify login required'});res.json({accessToken:spotifyTokens.accessToken})})
-app.post('/api/spotify/play',async(req,res)=>{if(!spotifyTokens)return res.status(401).json({error:'Spotify login required'});const {uri,position_ms=0}=req.body||{};if(!uri)return res.status(400).json({error:'Spotify URI required'});const response=await fetch('https://api.spotify.com/v1/me/player/play',{method:'PUT',headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({uris:[uri],position_ms:Number(position_ms)||0})});res.status(response.status).send(response.status===204?'':await response.text())})
+app.post('/api/spotify/play',async(req,res)=>{if(!spotifyTokens)return res.status(401).json({error:'Spotify login required'});const {uri,position_ms=0,device_id}=req.body||{};if(!uri)return res.status(400).json({error:'Spotify URI required'});const url=device_id?`https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(device_id)}`:'https://api.spotify.com/v1/me/player/play';const response=await fetch(url,{method:'PUT',headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({uris:[uri],position_ms:Number(position_ms)||0})});res.status(response.status).send(response.status===204?'':await response.text())})
+app.post('/api/spotify/pause',async(_req,res)=>{if(!spotifyTokens)return res.status(401).json({error:'Spotify login required'});const response=await fetch('https://api.spotify.com/v1/me/player/pause',{method:'PUT',headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`}});res.status(response.status).send(response.status===204?'':await response.text())})
+app.post('/api/spotify/transfer',async(req,res)=>{if(!spotifyTokens)return res.status(401).json({error:'Spotify login required'});const {device_id}=req.body||{};if(!device_id)return res.status(400).json({error:'Device ID required'});const response=await fetch('https://api.spotify.com/v1/me/player',{method:'PUT',headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`,'Content-Type':'application/json'},body:JSON.stringify({device_ids:[device_id],play:false})});res.status(response.status).send(response.status===204?'':await response.text())})
+app.post('/api/spotify/seek',async(req,res)=>{if(!spotifyTokens)return res.status(401).json({error:'Spotify login required'});const position=Math.max(0,Number(req.body?.position_ms)||0);const deviceId=req.body?.device_id?`&device_id=${encodeURIComponent(req.body.device_id)}`:'';const response=await fetch(`https://api.spotify.com/v1/me/player/seek?position_ms=${position}${deviceId}`,{method:'PUT',headers:{Authorization:`Bearer ${spotifyTokens.accessToken}`}});res.status(response.status).send(response.status===204?'':await response.text())})
 
 app.get('/api/spotify/status',(_req,res)=>{
   const configured=Boolean(process.env.SPOTIFY_CLIENT_ID && process.env.SPOTIFY_CLIENT_SECRET)
