@@ -184,14 +184,19 @@ app.get('/api/spotify/playlist/:id/tracks',async(req,res)=>{
     return res.status(response.status).json(playlist)
   }
 
-  const rawItems=Array.isArray(playlist?.items)
-    ?playlist.items
-    :Array.isArray(playlist?.tracks?.items)
-      ?playlist.tracks.items
+  const rawItems=Array.isArray(playlist?.tracks?.items)
+    ?playlist.tracks.items
+    :Array.isArray(playlist?.items)
+      ?playlist.items
       :[]
   const items=rawItems
     .map((entry:any)=>entry?.item||entry?.track||entry)
-    .filter((track:any)=>track?.uri && (track?.type==='track'||track?.type==null))
+    .filter((track:any)=>{
+      const hasPlayableUri=typeof track?.uri==='string'&&track.uri.length>0
+      const supportedType=track?.type==='track'||track?.type==null
+      const explicitlyPlayable=track?.is_playable!==false
+      return hasPlayableUri&&supportedType&&explicitlyPlayable
+    })
     .map((track:any)=>({
       id:track.id||null,
       name:track.name||'Unknown track',
